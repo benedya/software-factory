@@ -1,0 +1,40 @@
+# Run Foreman as a self-hosted eve server.
+#
+#   docker compose up --build
+#   curl http://localhost:3000/eve/v1/health
+#
+# Configuration comes from .env.local (copy .env.example). On top of the
+# factory's own variables, a server outside Vercel needs:
+#   AI_GATEWAY_API_KEY                                model access
+#   VERCEL_TOKEN, VERCEL_TEAM_ID, VERCEL_PROJECT_ID   hosted Vercel Sandbox
+#   VERCEL_OIDC_TOKEN                                 Vercel Connect and Blob (`vercel env pull`; it expires)
+# Channels (GitHub, Linear) and connection sign-in need a public HTTPS origin:
+# set WORKFLOW_LOCAL_BASE_URL to it and forward both /eve/ and
+# /.well-known/workflow/ to this service.
+services:
+  foreman:
+    build: .
+    env_file:
+      - path: .env.local
+        required: true
+    environment:
+      PORT: "3000"
+    ports:
+      - "3000:3000"
+    volumes:
+      # Session state for eve's local Workflow world; one process per volume.
+      - workflow-data:/app/.eve/.workflow-data
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/eve/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      start_period: 120s
+      retries: 3
+
+volumes:
+  workflow-data:
