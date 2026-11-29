@@ -316,6 +316,51 @@ const namesGitNetwork = (command: string): boolean =>
     return at !== -1 && NETWORK_SUBCOMMAND.test(segment.slice(at));
   });
 
+/** `git` options that take the next word as their value. */
+const GIT_VALUE_OPTIONS = new Set([
+  "-C",
+  "-c",
+  "--exec-path",
+  "--git-dir",
+  "--namespace",
+  "--work-tree",
+]);
+const WHITESPACE = /\s+/;
+
+/**
+ * Whether some command in the text is a `git push`: a `git` whose first
+ * word after its own options is `push`.
+ *
+ * @remarks
+ * Used only to refuse a push written in a shape the runtime does not run
+ * itself (`git push ... 2>&1 | tail`), with a reason the agent can act on,
+ * before it runs under a credential that cannot push. Words are split on
+ * whitespace without regard to quotes, so it can miss a push (a quoted
+ * `-C` path with a space in it); a miss falls back to the old behavior, the
+ * push running in the shell and GitHub refusing it. Unlike
+ * {@link namesGitNetwork}, a commit message that mentions "push" is not a
+ * push.
+ */
+export const namesGitPush = (command: string): boolean =>
+  command.split(SEGMENT_END).some((segment) => {
+    const at = segment.search(GIT_WORD);
+    if (at === -1) {
+      return false;
+    }
+    const words = segment.slice(at).trim().split(WHITESPACE).slice(1);
+    let skipValue = false;
+    for (const word of words) {
+      if (skipValue) {
+        skipValue = false;
+      } else if (GIT_VALUE_OPTIONS.has(word)) {
+        skipValue = true;
+      } else if (!word.startsWith("-")) {
+        return word === "push";
+      }
+    }
+    return false;
+  });
+
 /**
  * Whether a command names `gh` or a `git` command that talks to a remote.
  *

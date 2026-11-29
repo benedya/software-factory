@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { VercelSandboxSession } from "eve/sandbox/vercel";
+import type { SandboxSession } from "eve/sandbox";
 import { GH_BINARY } from "./cli.js";
 import { GIT_BINARY } from "./git-cli.js";
 import { ghShim, gitShim, SHIM_DIRECTORY } from "./shims.js";
@@ -83,7 +83,7 @@ export const FACTORY_TOOLING_VERSION = createHash("sha256")
  * output.
  */
 export async function installFactoryTooling(
-  sandbox: VercelSandboxSession
+  sandbox: Pick<SandboxSession, "run">
 ): Promise<void> {
   const result = await sandbox.run({ command: INSTALL_SCRIPT });
   if (result.exitCode !== 0) {

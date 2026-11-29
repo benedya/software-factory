@@ -23,6 +23,24 @@ export function requireEnv(name: string, example: string): string {
 }
 
 /**
+ * How the factory authenticates to Linear: `connect` (Vercel Connect, the
+ * default) or `token` (`FACTORY_LINEAR_AUTH=token`, a self-managed OAuth
+ * app's access token).
+ */
+export const linearAuthMode = (): "connect" | "token" =>
+  process.env.FACTORY_LINEAR_AUTH?.trim().toLowerCase() === "token"
+    ? "token"
+    : "connect";
+
+/**
+ * Whether route auth accepts Vercel OIDC tokens. On by default; set
+ * `FACTORY_VERCEL_OIDC=off` off Vercel, where eve's guidance is to leave
+ * `vercelOidc()` out of the walk unless Vercel-issued tokens should get in.
+ */
+export const acceptVercelOidc = (): boolean =>
+  process.env.FACTORY_VERCEL_OIDC?.trim().toLowerCase() !== "off";
+
+/**
  * The repository the factory works on, as `owner/repo`.
  *
  * @remarks
@@ -92,11 +110,23 @@ export const FACTORY_BRANCH_PREFIX =
  * - The connector UID comes from the `LINEAR_CONNECTOR` environment variable
  *   (e.g. `linear/foreman-agent`); the module throws at load time if it
  *   is not set.
+ * - With `FACTORY_LINEAR_AUTH=token` there is no Connect: the token is a
+ *   self-managed Linear OAuth app's `actor=app` access token from
+ *   `LINEAR_AGENT_ACCESS_TOKEN`, the same one the Linear channel reads, read
+ *   per call so a rotated token takes effect without a restart.
  */
-export const linearAuth = connect({
-  connector: requireEnv("LINEAR_CONNECTOR", "linear/foreman-agent"),
-  principalType: "app",
-  tokenParams: {
-    scopes: ["read", "write", "issues:create", "comments:create"],
-  },
-});
+export const linearAuth =
+  linearAuthMode() === "token"
+    ? {
+        getToken: async () => ({
+          token: requireEnv("LINEAR_AGENT_ACCESS_TOKEN", "lin_oauth_..."),
+        }),
+        principalType: "app" as const,
+      }
+    : connect({
+        connector: requireEnv("LINEAR_CONNECTOR", "linear/foreman-agent"),
+        principalType: "app",
+        tokenParams: {
+          scopes: ["read", "write", "issues:create", "comments:create"],
+        },
+      });

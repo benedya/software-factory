@@ -1,5 +1,6 @@
 import { localDev, vercelOidc } from "eve/channels/auth";
 import { type EveAuthFn, eveChannel } from "eve/channels/eve";
+import { acceptVercelOidc } from "../lib/constants.js";
 
 const localDevAuth = localDev();
 
@@ -31,4 +32,6 @@ const localDevUser: EveAuthFn = async (request) => {
     : null;
 };
 
-export default eveChannel({ auth: [localDevUser, vercelOidc()] });
+export default eveChannel({
+  auth: acceptVercelOidc() ? [localDevUser, vercelOidc()] : [localDevUser],
+});

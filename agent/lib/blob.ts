@@ -1,4 +1,9 @@
 import { get, put } from "@vercel/blob";
+import {
+  readLocalDocument,
+  storageMode,
+  writeLocalDocument,
+} from "./local-storage.js";
 
 /**
  * The factory's Blob layer: where handoff artifacts live, and the helpers
@@ -12,7 +17,9 @@ import { get, put } from "@vercel/blob";
  * The helpers carry the store's posture (private access, exact pathnames,
  * Markdown) in one place. They stay neutral about errors: API failures
  * propagate, and each tool maps them to its own output shape.
- * Authorization resolves from the ambient Vercel OIDC credentials.
+ * Authorization resolves from the ambient Vercel OIDC credentials. With
+ * `FACTORY_STORAGE=local` both helpers use local disk instead
+ * (`local-storage.ts`), with the same semantics.
  */
 
 /** Blob path prefix holding handoff artifacts passed between stations. */
@@ -36,6 +43,9 @@ export const readDocument = async (
 ): Promise<
   { found: false } | { content: string; found: true; uploadedAt: string }
 > => {
+  if (storageMode() === "local") {
+    return readLocalDocument(key);
+  }
   const result = await get(key, { access: "private" });
   if (!result?.stream) {
     return { found: false };
@@ -64,10 +74,12 @@ export const writeDocument = (
   key: string,
   contents: string,
   options: { allowOverwrite: boolean }
-) =>
-  put(key, contents, {
-    access: "private",
-    addRandomSuffix: false,
-    allowOverwrite: options.allowOverwrite,
-    contentType: "text/markdown",
-  });
+): Promise<{ pathname: string }> =>
+  storageMode() === "local"
+    ? writeLocalDocument(key, contents, options)
+    : put(key, contents, {
+        access: "private",
+        addRandomSuffix: false,
+        allowOverwrite: options.allowOverwrite,
+        contentType: "text/markdown",
+      });

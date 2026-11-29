@@ -1,5 +1,6 @@
 import { decide } from "eve/ai";
 import { defineDynamic, defineInstructions } from "eve/instructions";
+import { leaseSandbox } from "../lib/github/docker-sandbox.js";
 import type { LeaseSandbox } from "../lib/github/lease.js";
 import { pretriage, pretriageTarget } from "../lib/triage/pretriage.js";
 import { sandboxGhRunner } from "../lib/triage/run.js";
@@ -31,13 +32,10 @@ export default defineDynamic(async (ctx) => {
   }
   const content = await ctx.memo(["pretriage", ctx.turn.id], async () => {
     try {
-      const sandbox = await ctx.getSandbox();
-      if (!("setNetworkPolicy" in sandbox && "name" in sandbox)) {
-        return null;
-      }
+      const sandbox: LeaseSandbox = await leaseSandbox(await ctx.getSandbox());
       return await pretriage(target, auth, {
         decide,
-        gh: sandboxGhRunner(sandbox as unknown as LeaseSandbox),
+        gh: sandboxGhRunner(sandbox),
       });
     } catch (error) {
       console.warn("[factory] Triage before the first turn failed:", error);

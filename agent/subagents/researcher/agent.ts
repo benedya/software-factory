@@ -1,5 +1,5 @@
 import { defineAgent } from "eve";
-import { MODELS } from "../../lib/models.js";
+import { agentModel } from "../../lib/models.js";
 
 /**
  * Fresh-context web-research subagent.
@@ -30,6 +30,6 @@ export default defineAgent({
     "cited findings with confidence levels, plus the gaps it couldn't verify. May save a " +
     "long research memo as an artifact and return its id for later stations. The caller " +
     "passes the question and any known context in the message.",
-  model: MODELS.researcher,
+  ...agentModel("researcher"),
   tool: false,
 });

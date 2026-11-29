@@ -10,3 +10,5 @@ dist
 .DS_Store
 *.tsbuildinfo
 .idea
+# Local memory and artifact storage (FACTORY_STORAGE=local)
+.factory-data

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { getToken } from "@vercel/connect";
 import type { SandboxNetworkPolicy, SandboxNetworkRule } from "eve/sandbox";
 import { factoryRepo } from "../constants.js";
+import { githubAuthMode, mintAppToken } from "./app-auth.js";
 import {
   bodiesToFiles,
   GH_ENVIRONMENT,
@@ -124,6 +125,20 @@ export const connectMinter: TokenMinter = (permissions) =>
     ],
     subject: { type: "app" },
   });
+
+/**
+ * Mints an installation token for the factory repository with the
+ * self-managed GitHub App (`FACTORY_GITHUB_AUTH=app`, `app-auth.ts`).
+ *
+ * @param permissions - The permissions to limit the token to, or null for
+ * every permission the app holds.
+ */
+export const appMinter: TokenMinter = (permissions) =>
+  mintAppToken({ permissions, repository: true });
+
+/** The minter for the configured auth mode. */
+export const defaultMinter = (): TokenMinter =>
+  githubAuthMode() === "app" ? appMinter : connectMinter;
 
 /**
  * The connector's own installation token, not narrowed: every permission
@@ -328,7 +343,7 @@ const mintForLease = async (
   options: MintOptions = {}
 ): Promise<MintedToken> => {
   const strict = options.strict === true;
-  const mint = dependencies.mint ?? connectMinter;
+  const mint = dependencies.mint ?? defaultMinter();
   const now = dependencies.now ?? Date.now;
   // An injected minter is a test's whole world: it gets no real fallback
   // unless the test also provides one.

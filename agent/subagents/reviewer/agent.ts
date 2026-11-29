@@ -1,5 +1,5 @@
 import { defineAgent } from "eve";
-import { MODELS } from "../../lib/models.js";
+import { agentModel } from "../../lib/models.js";
 
 /**
  * Station 4: independent review.
@@ -25,6 +25,6 @@ export default defineAgent({
     "code. The caller passes the work item, the analysis with acceptance criteria, the " +
     "branch name, and the implementer's report in the message, plus an artifact id when " +
     "the analyst saved its full detail as one.",
-  model: MODELS.reviewer,
+  ...agentModel("reviewer"),
   tool: false,
 });

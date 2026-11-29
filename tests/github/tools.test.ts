@@ -1,7 +1,12 @@
 import { spawnSync } from "node:child_process";
 import { type BashToolInput, type BashToolOutput, bash } from "eve/tools/bash";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { GH_ONLY, MAX_GH_STEPS } from "#lib/github/approval.js";
+import {
+  GH_ONLY,
+  MAX_GH_STEPS,
+  PUSH_NOT_ALLOWED,
+  PUSH_NOT_WHOLE,
+} from "#lib/github/approval.js";
 import { MAX_GH_ARG_LENGTH, parseGh, shellQuote } from "#lib/github/cli.js";
 import {
   CURRENT_BRANCH_COMMAND,
@@ -304,9 +309,32 @@ describe.each(STATIONS)(
       'gh issue comment 12 --body "$(cat notes.md)"',
       "gh pr merge 34 --squash > /dev/null",
       "GH_TOKEN=x gh issue comment 12 --body hi",
+    ];
+
+    // A push wrapped in anything else would run here under the read-only
+    // lease and fail at GitHub with a 403. It is refused before it runs,
+    // with the shape that works, and no credential is minted for it.
+    test.each([
       "git push origin factory/x && echo pushed",
       "git push origin factory/x; gh issue comment 12 --body done",
-    ];
+      "git push origin factory/x 2>&1 | tail -10",
+    ])(
+      "%s is refused before it runs, and no credential is minted",
+      async (command) => {
+        const h = harness();
+        const error: unknown = await h
+          .tool(role)
+          .execute({ command }, h.ctx)
+          .catch((thrown: unknown) => thrown);
+        expect(error).toBeInstanceOf(Error);
+        expect((error as Error).message).toBe(
+          role === "implementer" ? PUSH_NOT_WHOLE : PUSH_NOT_ALLOWED
+        );
+        expect(h.minted()).toEqual([]);
+        expect(h.shellCommands()).toEqual([]);
+        expect(h.of("policy")).toEqual([]);
+      }
+    );
 
     test.each(SHELL_COMMANDS)(
       "%s runs in the shell under a read-only lease",
@@ -457,7 +485,6 @@ describe.each(STATIONS)("%s: when no read-only token can be minted", (role) => {
     "echo $(gh issue list)",
     "cd repo && git pull origin main && pnpm install",
     'gh issue comment 12 --body "$(cat notes.md)"',
-    "git push origin factory/x && echo pushed",
   ])(
     "%s is refused with the form that works; the shell never starts and no policy is set",
     async (command) => {
@@ -2910,10 +2937,12 @@ describe("approval", () => {
     "gh issue view 12 --json title | jq .title",
     "echo $(gh issue list)",
     'gh issue comment 12 --body "$(cat notes.md)"',
-    "git push origin factory/x && echo pushed",
     "gh --help",
     "gh",
   ];
+  // Unreadable too, but a station refuses it before it runs (a push wrapped
+  // in anything else); the orchestrator refuses it like any shell command.
+  const WRAPPED_PUSH = "git push origin factory/x && echo pushed";
 
   test.each(STATIONS)(
     "%s: a command the runtime cannot read in full has nothing to approve, for any caller",
@@ -2929,7 +2958,7 @@ describe("approval", () => {
   test.each(CALLER_CLASSES)(
     "orchestrator, %s: a command the runtime cannot read in full is denied, because the orchestrator has no shell",
     (caller) => {
-      for (const command of UNREADABLE) {
+      for (const command of [...UNREADABLE, WRAPPED_PUSH]) {
         expect(ask("orchestrator", caller, command)).toEqual({
           reason: GH_ONLY,
           type: "denied",

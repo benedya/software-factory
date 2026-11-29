@@ -1,17 +1,18 @@
 import { defineSandbox } from "eve/sandbox";
-import { VercelSandbox } from "eve/sandbox/vercel";
 import {
-  FACTORY_SANDBOX_CREATE_OPTIONS,
-  factoryOpenOptions,
+  createFactoryEnvironment,
+  openFactorySandbox,
 } from "./lib/github/repo-sandbox.js";
 
 /**
  * Root agent sandbox configuration.
  *
  * @remarks
- * Pins the hosted Vercel Sandbox backend for local development and
- * production alike, so the same environment runs everywhere. Running
- * locally requires the project to be linked and authenticated to Vercel.
+ * Hosted Vercel Sandbox by default, for local development and production
+ * alike, which requires the project to be linked and authenticated to
+ * Vercel. `FACTORY_SANDBOX_PROVIDER=docker` runs it in a local Docker
+ * container behind the factory's egress proxy instead
+ * (`agent/lib/github/docker-sandbox.ts`).
  *
  * The post-open init marks `/workspace` as a safe git directory before the
  * GitHub channel's per-turn checkout (`agent/lib/github/checkout.ts`) runs
@@ -28,12 +29,10 @@ import {
  *
  * @see {@link https://vercel.com/docs/sandbox | Vercel Sandbox}
  */
-export const environment = VercelSandbox.environment(
-  FACTORY_SANDBOX_CREATE_OPTIONS
-);
+export const environment = createFactoryEnvironment();
 
 export default defineSandbox(async () => {
-  const sandbox = await environment.open(factoryOpenOptions());
+  const sandbox = await openFactorySandbox(environment);
   const result = await sandbox.run({
     command: "git config --global --add safe.directory /workspace",
   });

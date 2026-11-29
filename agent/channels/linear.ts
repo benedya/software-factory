@@ -1,5 +1,6 @@
 import { connectLinearCredentials } from "@vercel/connect/eve";
 import { defaultLinearAuth, linearChannel } from "eve/channels/linear";
+import { linearAuthMode } from "../lib/constants.js";
 import { stampTrusted } from "../lib/trust.js";
 
 /**
@@ -13,11 +14,20 @@ import { stampTrusted } from "../lib/trust.js";
  * membership is the gate here), and adds the requester's name as session
  * context when Linear provides it, for attribution in progress notes and
  * reports.
+ *
+ * With `FACTORY_LINEAR_AUTH=token` the channel runs a self-managed Linear
+ * OAuth app instead: it reads the app's access token from
+ * `LINEAR_AGENT_ACCESS_TOKEN` and verifies webhooks with
+ * `LINEAR_WEBHOOK_SECRET` (eve's defaults when `credentials` is omitted).
  */
 export default linearChannel({
-  credentials: connectLinearCredentials(
-    process.env.LINEAR_CONNECTOR ?? "linear/foreman-agent"
-  ),
+  ...(linearAuthMode() === "token"
+    ? {}
+    : {
+        credentials: connectLinearCredentials(
+          process.env.LINEAR_CONNECTOR ?? "linear/foreman-agent"
+        ),
+      }),
   onAgentSession: (_ctx, event) => {
     if (event.action !== "created" && event.action !== "prompted") {
       return null;

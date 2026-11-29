@@ -1,11 +1,13 @@
 import { defineMemory } from "eve/memory";
 import { fileMemory } from "eve/memory/file";
+import { defaultMemoryBackend } from "../lib/memory/brain.js";
 import { userScope } from "../lib/memory/scope.js";
 
 /**
  * The `preferences` memory slot: each signed-in user's standing preferences,
  * kept in eve's built-in file memory (a private Vercel Blob store when
- * deployed, process-local storage in `eve dev`).
+ * deployed, process-local storage in `eve dev`, local disk with
+ * `FACTORY_STORAGE=local`).
  *
  * @remarks
  * The model maintains the document with `preferences__save_memory` and
@@ -18,6 +20,9 @@ import { userScope } from "../lib/memory/scope.js";
 export default defineMemory({
   description:
     "Standing preferences of the user you are working for, like a default base branch, how they want pull request descriptions structured, or a default Linear team. Durable preferences they stated, never one-off instructions for a single task.",
-  provider: fileMemory(),
+  provider: (() => {
+    const backend = defaultMemoryBackend();
+    return fileMemory(backend ? { backend } : {});
+  })(),
   scope: userScope,
 });

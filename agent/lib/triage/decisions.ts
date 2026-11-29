@@ -1,5 +1,5 @@
 import type { DecisionModel, DecisionQuestion, decide } from "eve/ai";
-import { MODELS } from "../models.js";
+import { decisionModel } from "../models.js";
 
 /**
  * Fast, typed triage with a decision model.
@@ -303,7 +303,7 @@ export const triageWorkItem = async (
   const usedLabels = labels.slice(0, TRIAGE_LIMITS.labels);
   const usedCandidates = candidates.slice(0, TRIAGE_LIMITS.candidates);
   const result = await dependencies.decide({
-    model: dependencies.model ?? MODELS.decision,
+    model: dependencies.model ?? decisionModel(),
     questions: buildTriageQuestions(usedLabels, usedCandidates),
     signal: dependencies.signal,
     state: {
@@ -407,7 +407,7 @@ export const diagnoseCiFailure = async (
   const tail =
     log.length > CI_LOG_CHARACTERS ? log.slice(-CI_LOG_CHARACTERS) : log;
   const result = await dependencies.decide({
-    model: dependencies.model ?? MODELS.decision,
+    model: dependencies.model ?? decisionModel(),
     questions: {
       cause: {
         criteria: CI_CAUSE_CRITERIA,

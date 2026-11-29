@@ -1,4 +1,5 @@
 import { getConnectorMetadata } from "@vercel/connect";
+import { appSlug, githubAuthMode } from "./app-auth.js";
 import { GITHUB_CONNECTOR } from "./credentials.js";
 
 /**
@@ -24,7 +25,8 @@ let resolvedFromConnector: string | undefined;
  * 2. The GitHub App's own slug from the Connect connector's metadata
  *    (`vendor.appSlug`), so the mention automatically follows whatever the
  *    deployer named their app. Fetched with the deployment's OIDC token and
- *    cached for the life of the instance.
+ *    cached for the life of the instance. With a self-managed app
+ *    (`FACTORY_GITHUB_AUTH=app`), from `GET /app` instead.
  *
  * A failure throws and is never cached. That contract is what the channel's
  * lazy `botName` resolution relies on: eve calls this on first use inside
@@ -47,15 +49,23 @@ export async function resolveBotName(): Promise<string> {
   if (resolvedFromConnector !== undefined) {
     return resolvedFromConnector;
   }
-  const metadata = await getConnectorMetadata(GITHUB_CONNECTOR);
-  const slug = (metadata.vendor as { appSlug?: unknown }).appSlug;
+  const slug =
+    githubAuthMode() === "app"
+      ? await appSlug()
+      : (
+          (await getConnectorMetadata(GITHUB_CONNECTOR)).vendor as {
+            appSlug?: unknown;
+          }
+        ).appSlug;
   if (
     typeof slug !== "string" ||
     slug.length === 0 ||
     slug.length > MAX_BOT_NAME_LENGTH
   ) {
     throw new Error(
-      `Connector ${GITHUB_CONNECTOR} metadata carries no usable GitHub App slug.`
+      githubAuthMode() === "app"
+        ? "The GitHub App returned no usable slug."
+        : `Connector ${GITHUB_CONNECTOR} metadata carries no usable GitHub App slug.`
     );
   }
   resolvedFromConnector = slug;

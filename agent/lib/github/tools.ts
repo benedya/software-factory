@@ -7,6 +7,7 @@ import {
   bashPolicy,
   GH_ONLY,
   MAX_GH_STEPS,
+  misplacedPushDecision,
   shellAvailable,
 } from "./approval.js";
 import {
@@ -15,6 +16,7 @@ import {
   parseGh,
   shellQuote,
 } from "./cli.js";
+import { leaseSandbox } from "./docker-sandbox.js";
 import { EGRESS_NOTE, egressMode } from "./egress.js";
 import {
   CURRENT_BRANCH_COMMAND,
@@ -554,10 +556,18 @@ export const bashTool = (options: {
       if (!hasShell && analysis.kind !== "gh") {
         throw new Error(GH_ONLY);
       }
+      // The approval policy refuses a push wrapped in a redirect or a pipe;
+      // this holds even if it is ever bypassed.
+      const misplaced = misplacedPushDecision(input.command, analysis, role);
+      if (typeof misplaced === "object" && misplaced?.type === "denied") {
+        throw new Error(misplaced.reason);
+      }
       if (analysis.kind === "plain") {
         return await shell(input, ctx);
       }
-      const sandbox: LeaseSandbox = await ctx.getSandbox(options.environment);
+      const sandbox: LeaseSandbox = await leaseSandbox(
+        await ctx.getSandbox(options.environment)
+      );
       if (analysis.kind === "push") {
         return await runPush(sandbox, analysis, role, lease);
       }

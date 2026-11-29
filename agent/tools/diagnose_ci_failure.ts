@@ -2,6 +2,7 @@ import { decide } from "eve/ai";
 import { defineTool } from "eve/tools";
 import { z } from "zod";
 import { parseGh } from "../lib/github/cli.js";
+import { leaseSandbox } from "../lib/github/docker-sandbox.js";
 import { runGh } from "../lib/github/lease.js";
 import { CI_STATUSES, diagnosePullRequestChecks } from "../lib/triage/ci.js";
 import { CI_FAILURE_CAUSES } from "../lib/triage/decisions.js";
@@ -23,7 +24,7 @@ export default defineTool({
   description:
     "Diagnose red CI on a pull request: lists the failing checks, reads the failed steps' logs, and classifies the cause as code, flaky, infrastructure, or configuration. fix_with_code is true when changing the branch is the right response, false when it is not, and null when no log could be read (status failing-no-log), in which case the cause is unknown. Call this before attempting any CI fix.",
   async execute({ pull_request }, ctx) {
-    const sandbox = await ctx.getSandbox(environment);
+    const sandbox = await leaseSandbox(await ctx.getSandbox(environment));
     const gh: GhRunner = (args) => {
       const parsed = parseGh(args);
       if (!parsed.ok || parsed.invocation.effect.kind !== "read") {

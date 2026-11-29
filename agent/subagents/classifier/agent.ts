@@ -1,5 +1,5 @@
 import { defineAgent } from "eve";
-import { MODELS } from "../../lib/models.js";
+import { agentModel } from "../../lib/models.js";
 
 /**
  * The clarification station.
@@ -28,6 +28,6 @@ export default defineAgent({
     "priority, complexity, affected area, and whether it is actionable or needs " +
     "clarification. Fast triage only; no analysis or implementation. The caller passes " +
     "the work item verbatim in the message.",
-  model: MODELS.classifier,
+  ...agentModel("classifier"),
   tool: false,
 });

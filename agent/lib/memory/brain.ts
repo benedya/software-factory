@@ -8,6 +8,7 @@ import {
 import { fileMemory, type MemoryDocumentBackend } from "eve/memory/file";
 import { FACTORY_REPO } from "../constants.js";
 import { factoryBrainPolicy } from "../github/approval.js";
+import { localMemoryBackend, storageMode } from "../local-storage.js";
 import { isAutonomous } from "../trust.js";
 
 /**
@@ -81,21 +82,30 @@ export const readOnly = (provider: MemoryProvider): MemoryProvider =>
   defineMemoryProvider({ ...provider, tools: async () => null });
 
 /**
+ * The memory backend the slots use when none is passed: local disk with
+ * `FACTORY_STORAGE=local`, otherwise `undefined`, which lets eve choose.
+ */
+export const defaultMemoryBackend = (): MemoryDocumentBackend | undefined =>
+  storageMode() === "local" ? localMemoryBackend() : undefined;
+
+/**
  * Builds the brain slot definition.
  *
  * @param options.writable - `true` on the orchestrator (trust-gated writes),
  * `false` on stations (recall only).
  * @param options.backend - Where the document is stored. Leave unset in the
- * app, so eve picks Vercel Blob when deployed and process-local storage in
- * `eve dev`; the test suite passes an in-memory backend.
+ * app, so it is local disk with `FACTORY_STORAGE=local`, and otherwise eve
+ * picks Vercel Blob when deployed and process-local storage in `eve dev`;
+ * the test suite passes an in-memory backend.
  */
 export const factoryBrain = (options: {
   backend?: MemoryDocumentBackend;
   writable: boolean;
 }) => {
+  const backend = options.backend ?? defaultMemoryBackend();
   const provider = fileMemory({
     maxCharacters: BRAIN_MAX_CHARACTERS,
-    ...(options.backend ? { backend: options.backend } : {}),
+    ...(backend ? { backend } : {}),
   });
   return defineMemory({
     description:

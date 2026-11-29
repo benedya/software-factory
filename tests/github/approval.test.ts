@@ -6,6 +6,8 @@ import {
   ghEffectDecision,
   labelDecision,
   MAX_GH_STEPS,
+  PUSH_NOT_ALLOWED,
+  PUSH_NOT_WHOLE,
   shellAvailable,
   shellDecision,
   stationPolicy,
@@ -859,6 +861,11 @@ describe("commands the runtime cannot read in full", () => {
     "gh pr merge 34 --squash > /dev/null",
     "gh pr ready 34 || true",
     "GH_REPO=evil/repo gh issue create --title T --body B",
+  ];
+  // Shell commands too, but a station refuses them before they run: a push
+  // wrapped in anything else is answered with the shape that works (see
+  // "git push" below).
+  const WRAPPED_PUSHES = [
     "git push --force origin main && echo done",
     "git push origin factory/x; gh pr ready 34",
   ];
@@ -867,7 +874,7 @@ describe("commands the runtime cannot read in full", () => {
     for (const command of PLAIN) {
       expect(analyzeCommand(command)).toEqual({ kind: "plain" });
     }
-    for (const command of SHELL) {
+    for (const command of [...SHELL, ...WRAPPED_PUSHES]) {
       expect(analyzeCommand(command)).toEqual({ kind: "shell" });
     }
   });
@@ -1565,11 +1572,14 @@ describe("git push", () => {
     }
   });
 
-  describe("a push with anything else on the line is not read as a push: it is a shell command", () => {
+  describe("a push with anything else on the line is not read as a push, and a station refuses it before it runs", () => {
     const NOT_ONLY_A_PUSH = [
       "git push origin factory/x && echo pushed",
       "git add -A && git commit -m x && git push origin factory/x",
       "git push origin factory/x 2>&1",
+      "git push origin factory/x 2>&1 | tail -10",
+      "git push origin factory/x 2>&1 | grep -i -E 'error|rejected'",
+      "GIT_TRACE=1 git push origin factory/x",
       "git push origin $(git branch --show-current)",
       "git -c http.extraheader=x push origin factory/x",
       "cd repo; git push origin factory/x",
@@ -1581,21 +1591,48 @@ describe("git push", () => {
       }
     });
 
-    test.each(STATIONS)(
-      "%s: it runs in the shell for every caller, where the credential only reads",
-      (role) => {
-        for (const command of NOT_ONLY_A_PUSH) {
-          for (const caller of CALLER_CLASSES) {
-            expect(push(role, caller, command)).toBe(RUN);
-          }
+    // In the shell the credential only reads, so the push would fail at
+    // GitHub with a 403 that reads like lost write access. The implementer
+    // is told the one shape the runtime runs itself.
+    test("implementer: it is denied for every caller, with the shape that works", () => {
+      for (const command of NOT_ONLY_A_PUSH) {
+        for (const caller of CALLER_CLASSES) {
+          expect(push("implementer", caller, command)).toEqual({
+            reason: PUSH_NOT_WHOLE,
+            type: "denied",
+          });
         }
       }
-    );
+    });
+
+    test("reader: it is denied for every caller: the station never pushes", () => {
+      for (const command of NOT_ONLY_A_PUSH) {
+        for (const caller of CALLER_CLASSES) {
+          expect(push("reader", caller, command)).toEqual({
+            reason: PUSH_NOT_ALLOWED,
+            type: "denied",
+          });
+        }
+      }
+    });
 
     test("orchestrator: it is denied for every caller, like any other shell command", () => {
       for (const command of NOT_ONLY_A_PUSH) {
         for (const caller of CALLER_CLASSES) {
           expect(push("orchestrator", caller, command)).toEqual(NO_SHELL);
+        }
+      }
+    });
+
+    test("a command that only mentions push is not a push, and runs in the shell", () => {
+      for (const command of [
+        'git commit -m "push the fix" && git fetch origin',
+        "git log --grep push origin/main",
+        "echo push && git fetch origin main",
+      ]) {
+        expect(analyzeCommand(command).kind).not.toBe("push");
+        for (const caller of CALLER_CLASSES) {
+          expect(push("implementer", caller, command)).toBe(RUN);
         }
       }
     });

@@ -2,6 +2,7 @@ import { decide } from "eve/ai";
 import { defineTool } from "eve/tools";
 import { z } from "zod";
 import { labelDecision } from "../lib/github/approval.js";
+import { leaseSandbox } from "../lib/github/docker-sandbox.js";
 import {
   COMPLEXITIES,
   PRIORITIES,
@@ -61,7 +62,7 @@ export default defineTool({
   description:
     "Triage a work item in one fast step: type, priority, complexity, whether it is actionable or needs clarification or outside research, which existing repository labels fit, and whether it duplicates an existing issue. Pass issue_number for a GitHub issue (its labels are applied for you), or title and body for anything else. Returns a lane saying what to do next: pipeline, clarify, answer, or duplicate. Call this first for every work item, unless a triage result for it is already in your context.",
   async execute(input, ctx) {
-    const sandbox = await ctx.getSandbox(environment);
+    const sandbox = await leaseSandbox(await ctx.getSandbox(environment));
     return await runTriage(
       {
         applyLabels: input.apply_labels,

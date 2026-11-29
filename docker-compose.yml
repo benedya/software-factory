@@ -1,18 +1,43 @@
-# Run Foreman as a self-hosted eve server.
+# Local infrastructure for Foreman.
 #
-#   docker compose up --build
-#   curl http://localhost:3000/eve/v1/health
+# Docker sandboxes (FACTORY_SANDBOX_PROVIDER=docker) need the egress proxy
+# and the internal network it guards. Start them, then run eve on the host
+# (`pnpm dev`, or `pnpm build && pnpm start`), which creates the sandbox
+# containers with your local Docker:
 #
-# Configuration comes from .env.local (copy .env.example). On top of the
-# factory's own variables, a server outside Vercel needs:
-#   AI_GATEWAY_API_KEY                                model access
-#   VERCEL_TOKEN, VERCEL_TEAM_ID, VERCEL_PROJECT_ID   hosted Vercel Sandbox
-#   VERCEL_OIDC_TOKEN                                 Vercel Connect and Blob (`vercel env pull`; it expires)
-# Channels (GitHub, Linear) and connection sign-in need a public HTTPS origin:
-# set WORKFLOW_LOCAL_BASE_URL to it and forward both /eve/ and
-# /.well-known/workflow/ to this service.
+#   docker compose --env-file .env.local up -d --build egress-proxy
+#   curl -H "Authorization: Bearer $FACTORY_EGRESS_PROXY_TOKEN" http://127.0.0.1:3129/v1/health
+#
+# The `foreman` service runs the eve server itself in a container. It is
+# behind the `server` profile and suits the hosted Vercel Sandbox only: eve
+# builds Docker sandbox templates with bind mounts of its own build output,
+# which a container talking to the host's Docker daemon cannot provide.
+#
+#   docker compose --profile server up --build
+#
+# Configuration comes from .env.local (copy .env.example).
 services:
+  egress-proxy:
+    build: scripts/egress-proxy
+    environment:
+      EGRESS_PROXY_TOKEN: ${FACTORY_EGRESS_PROXY_TOKEN:?set FACTORY_EGRESS_PROXY_TOKEN in .env.local and pass --env-file .env.local}
+      EGRESS_PROXY_SANDBOX_SUBNET: 172.31.250.0/24
+    networks:
+      sandbox:
+        aliases:
+          - egress-proxy
+      egress: {}
+    ports:
+      # The admin API, for eve on the host. Never published beyond loopback.
+      - "127.0.0.1:3129:3129"
+    volumes:
+      # The CA (its key never leaves this volume) and the default policy.
+      - egress-proxy-state:/state
+    restart: unless-stopped
+
   foreman:
+    profiles:
+      - server
     build: .
     env_file:
       - path: .env.local
@@ -36,5 +61,17 @@ services:
       start_period: 120s
       retries: 3
 
+networks:
+  # Factory sandboxes live here. `internal` means no route out: the egress
+  # proxy is the only way to reach anything.
+  sandbox:
+    name: factory-sandbox
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.31.250.0/24
+  egress: {}
+
 volumes:
+  egress-proxy-state:
   workflow-data:

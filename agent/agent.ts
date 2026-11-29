@@ -1,5 +1,5 @@
 import { defineAgent } from "eve";
-import { MODELS } from "./lib/models.js";
+import { agentModel } from "./lib/models.js";
 
 /**
  * Output tokens a single session may spend before it stops to ask.
@@ -37,5 +37,5 @@ export default defineAgent({
       window.outputTokens >= SESSION_OUTPUT_TOKEN_LIMIT ||
       window.inputTokens - window.cacheReadTokens >= SESSION_INPUT_TOKEN_LIMIT,
   },
-  model: MODELS.orchestrator,
+  ...agentModel("orchestrator"),
 });

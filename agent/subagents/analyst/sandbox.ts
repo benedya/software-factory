@@ -2,7 +2,7 @@ import { defineSandbox } from "eve/sandbox";
 import {
   createFactoryEnvironment,
   factoryInit,
-  factoryOpenOptions,
+  openFactorySandbox,
 } from "../../lib/github/repo-sandbox.js";
 
 /**
@@ -17,7 +17,7 @@ import {
 export const environment = createFactoryEnvironment();
 
 export default defineSandbox(async () => {
-  const sandbox = await environment.open(factoryOpenOptions());
+  const sandbox = await openFactorySandbox(environment);
   await factoryInit(sandbox);
   return sandbox;
 });

@@ -2,6 +2,7 @@ import { githubChannel } from "eve/channels/github";
 import { resolveBotName } from "../lib/github/bot-name.js";
 import { checkoutForTurn, isCheckoutSandbox } from "../lib/github/checkout.js";
 import { githubCredentials } from "../lib/github/credentials.js";
+import { leaseSandbox, sandboxProvider } from "../lib/github/docker-sandbox.js";
 import {
   onCheckSuite,
   onComment,
@@ -98,10 +99,12 @@ export default githubChannel({
         console.warn("[factory] GitHub reaction failed:", error);
       }
       try {
-        const sandbox = await ctx.getSandbox();
+        const handle = await ctx.getSandbox();
+        const sandbox =
+          sandboxProvider() === "docker" ? await leaseSandbox(handle) : handle;
         if (!isCheckoutSandbox(sandbox)) {
           throw new Error(
-            "The checkout needs a sandbox with a network policy (Vercel Sandbox)."
+            "The checkout needs a sandbox with a network policy (Vercel Sandbox, or Docker behind the egress proxy)."
           );
         }
         const { state } = ctx.channel;

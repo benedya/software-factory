@@ -1,3 +1,5 @@
+import type { RuntimeSandboxSession, SandboxEnvironment } from "eve/sandbox";
+import { DockerSandbox } from "eve/sandbox/docker";
 import type { VercelSandboxSession } from "eve/sandbox/vercel";
 import {
   VercelSandbox,
@@ -11,6 +13,13 @@ import {
   sanitizeCommandOutput,
 } from "./bootstrap-diagnostics.js";
 import { FALLBACK_BOT_NAME, resolveBotName } from "./bot-name.js";
+import {
+  dockerSandboxEnv,
+  leaseSandbox,
+  prepareDockerSandbox,
+  sandboxProvider,
+  UNPROXIED,
+} from "./docker-sandbox.js";
 import { basePolicy, EGRESS_SETUP_HINT, egressMode } from "./egress.js";
 import { GIT_BINARY } from "./git-cli.js";
 import { REMOTE_URL } from "./git-remote.js";
@@ -55,8 +64,55 @@ export const FACTORY_SANDBOX_CREATE_OPTIONS = {
  * generation is keyed to that file, the same as authoring `VercelSandbox
  * .environment()` directly there would be.
  */
-export function createFactoryEnvironment() {
+export function createFactoryEnvironment(): FactoryEnvironment {
+  if (sandboxProvider() === "docker") {
+    // Typed as the Vercel environment so the tools' `ctx.getSandbox()`
+    // calls keep one type. Every caller that needs `name` or
+    // `setNetworkPolicy` goes through `leaseSandbox`
+    // (`docker-sandbox.ts`), which replaces both on Docker; nothing calls
+    // the Docker handle's own coarse `setNetworkPolicy`.
+    return DockerSandbox.environment({
+      env: { ...dockerSandboxEnv(), FACTORY_TOOLING_VERSION },
+      // The template build runs on Docker's default network, where the
+      // proxy is not, so it runs with the proxy variables unset.
+      prepare: (sandbox) =>
+        installFactoryTooling({
+          run: (options) =>
+            sandbox.run({
+              ...options,
+              command: `${UNPROXIED} ${options.command}`,
+            }),
+        }),
+    }) as unknown as FactoryEnvironment;
+  }
   return VercelSandbox.environment(FACTORY_SANDBOX_CREATE_OPTIONS);
+}
+
+/** A factory sandbox environment, on either provider. */
+export type FactoryEnvironment = SandboxEnvironment<
+  Parameters<ReturnType<typeof VercelSandbox.environment>["open"]>[0],
+  VercelSandboxSession
+>;
+
+/**
+ * Opens a factory sandbox with {@link factoryOpenOptions}. On Docker it is
+ * then put on the factory network, behind the egress proxy, with the
+ * proxy's CA installed (`prepareDockerSandbox`).
+ */
+export async function openFactorySandbox(
+  environment: FactoryEnvironment
+): Promise<RuntimeSandboxSession<VercelSandboxSession>> {
+  if (sandboxProvider() === "docker") {
+    // eve's own Docker policy stays at its default (open); the factory
+    // network and the proxy are what limit egress.
+    const sandbox = await environment.open();
+    // eve requires the selector to return the very object `open()` gave
+    // it, so the lease-capable view stays local: every use builds its own
+    // with `leaseSandbox`.
+    await prepareDockerSandbox(sandbox);
+    return sandbox;
+  }
+  return await environment.open(factoryOpenOptions());
 }
 
 /**
@@ -185,8 +241,9 @@ export async function factoryInit(
     ].join(" && ")
   );
   let clone: Awaited<ReturnType<typeof runLeasedGitCommand>>;
+  const leased = await leaseSandbox(sandbox);
   try {
-    clone = await runLeasedGitCommand(sandbox, cloneCommand(REMOTE_URL), lease);
+    clone = await runLeasedGitCommand(leased, cloneCommand(REMOTE_URL), lease);
   } catch (error) {
     throw new Error(
       error instanceof Error && error.message.startsWith("Could not mint")

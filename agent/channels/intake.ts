@@ -18,6 +18,7 @@ import {
   session as sessionOf,
   turns,
 } from "eve/events";
+import { acceptVercelOidc } from "../lib/constants.js";
 import {
   type IntakeState,
   interactionOpenedCallback,
@@ -71,10 +72,15 @@ const intakeToken: AuthFn<Request> = withAuthChallenges(
 
 /**
  * Who may call the intake API, in walk order: a Vercel OIDC token minted for
- * this project (it skips bearers that aren't Vercel tokens), the shared
- * secret in `FACTORY_INTAKE_TOKEN`, and the local development shim.
+ * this project (it skips bearers that aren't Vercel tokens; left out with
+ * `FACTORY_VERCEL_OIDC=off`), the shared secret in `FACTORY_INTAKE_TOKEN`,
+ * and the local development shim, which only answers under `eve dev`.
  */
-const INTAKE_AUTH = [vercelOidc(), intakeToken, localDev()] as const;
+const INTAKE_AUTH = [
+  ...(acceptVercelOidc() ? [vercelOidc()] : []),
+  intakeToken,
+  localDev(),
+];
 
 /**
  * Task injected into every session the intake API starts. The ticket itself

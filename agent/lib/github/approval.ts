@@ -13,6 +13,7 @@ import { REPO_DIR } from "./git-remote.js";
 import {
   analyzeCommand,
   inlineBodyFiles,
+  namesGitPush,
   type ShellAnalysis,
 } from "./shell.js";
 import type { ShellRole } from "./shims.js";
@@ -282,6 +283,44 @@ const pushDecision = (
   return parsed.ok ? "not-applicable" : denied(parsed.reason);
 };
 
+/** Why a push written with anything around it is refused on the implementer. */
+export const PUSH_NOT_WHOLE =
+  "git push has to be the whole bash command, written exactly as: git push origin <branch>. Add nothing to it: no 2>&1, no pipe such as | tail, and no other command before or after it. Run it on its own; its output comes back to you as it is.";
+
+/** Why a push is refused on a station that only reads. */
+export const PUSH_NOT_ALLOWED =
+  "This station reads the repository and never pushes. Report what should change in your structured output.";
+
+/**
+ * Refuses a `git push` the runtime would not run itself: one inside a
+ * command it reads as `shell` (with a redirect, a pipe, or another command
+ * around it).
+ *
+ * @remarks
+ * Such a command would run in the agent's shell under a credential that
+ * only reads, and GitHub would refuse the push with a 403 that looks like
+ * lost write access. Refusing it here, before it runs, tells the agent the
+ * one shape that works. It never lets anything run that would not have run
+ * before, so it is a message, not a boundary; a push it fails to recognize
+ * (see `namesGitPush`) runs as before and fails at GitHub.
+ *
+ * @returns The denial, or `null` when the command is not such a push.
+ */
+export const misplacedPushDecision = (
+  command: string,
+  analysis: ShellAnalysis,
+  role: ShellRole
+): ApprovalStatus | null => {
+  if (
+    analysis.kind !== "shell" ||
+    !shellAvailable(role) ||
+    !namesGitPush(command)
+  ) {
+    return null;
+  }
+  return denied(role === "implementer" ? PUSH_NOT_WHOLE : PUSH_NOT_ALLOWED);
+};
+
 /**
  * Maps a `bash` command, read by `analyzeCommand`, to an approval outcome.
  *
@@ -331,12 +370,14 @@ interface BashToolInput {
 /** Approval policy for an agent's `bash` tool. */
 export const bashPolicy =
   (role: ShellRole) =>
-  (ctx: ApprovalContext<BashToolInput>): ApprovalStatus =>
-    shellDecision(
-      analyzeCommand(ctx.toolInput?.command ?? ""),
-      role,
-      ctx.session.auth.current
+  (ctx: ApprovalContext<BashToolInput>): ApprovalStatus => {
+    const command = ctx.toolInput?.command ?? "";
+    const analysis = analyzeCommand(command);
+    return (
+      misplacedPushDecision(command, analysis, role) ??
+      shellDecision(analysis, role, ctx.session.auth.current)
     );
+  };
 
 /**
  * Policy for writing the factory brain (the shared memory slot).

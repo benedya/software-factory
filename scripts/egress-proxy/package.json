@@ -1,0 +1,5 @@
+{
+  "name": "factory-egress-proxy",
+  "private": true,
+  "type": "module"
+}
