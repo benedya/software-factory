@@ -223,6 +223,40 @@ export function autonomousForTicket(
   };
 }
 
+/** Auth attribute carrying the Jira issue key a Jira run was started for. */
+export const JIRA_ISSUE_ATTRIBUTE = "jiraIssue";
+
+/** The caller recorded on every run the Jira channel starts. */
+export const JIRA_CALLER = "jira:webhook";
+
+/**
+ * Builds the unattended factory principal for a Jira issue labeled for the
+ * factory.
+ *
+ * @remarks
+ * A Jira run is an intake ticket in every way the policies care about: it is
+ * unattended, it carries no GitHub thread, and it may read, label, close or
+ * reopen an issue, and open a draft pull request. It is stamped as a ticket
+ * (with `jira:<key>` as the ticket) so triage runs before its first turn,
+ * and the key is recorded on its own as well. The key comes from the
+ * verified webhook, checked against the Jira key pattern, never from
+ * anything the run reads.
+ *
+ * @param issueKey - The Jira issue key, for example `PROJ-123`.
+ */
+export function autonomousForJira(issueKey: string): SessionAuthContext {
+  return {
+    attributes: {
+      [INTAKE_CALLER_ATTRIBUTE]: JIRA_CALLER,
+      [INTAKE_TICKET_ATTRIBUTE]: `jira:${issueKey}`,
+      [JIRA_ISSUE_ATTRIBUTE]: issueKey,
+    },
+    authenticator: "jira",
+    principalId: AUTONOMOUS_PRINCIPAL,
+    principalType: "service",
+  };
+}
+
 /**
  * The issue number an unattended run was dispatched from.
  *

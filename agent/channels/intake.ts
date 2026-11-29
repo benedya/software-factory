@@ -13,8 +13,6 @@ import {
   failure,
   foldEvents,
   openInteractions,
-  reply,
-  type SessionView,
   session as sessionOf,
   turns,
 } from "eve/events";
@@ -38,6 +36,7 @@ import {
   ticketIdFor,
   ticketSchema,
 } from "../lib/intake/ticket.js";
+import { replyText } from "../lib/session-reply.js";
 import { autonomousForTicket } from "../lib/trust.js";
 
 /**
@@ -95,14 +94,6 @@ const INTAKE_TASK = [
 
 const json = (body: unknown, status: number): Response =>
   Response.json(body, { headers: { "cache-control": "no-store" }, status });
-
-const replyText = (view: SessionView, turnId: string): string | null => {
-  const text = reply(view, turnId)
-    .filter((part) => part.kind === "text" && typeof part.value === "string")
-    .map((part) => part.value as string)
-    .join("\n");
-  return text === "" ? null : text;
-};
 
 /**
  * Intake API: tickets, issues, and requests in over HTTP.
