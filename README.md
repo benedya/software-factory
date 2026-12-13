@@ -7,6 +7,51 @@ Meet **Foreman**, an eve software factory that puts AI agents on every stage of 
 
 Foreman takes tasks from GitHub, Linear, or a plain HTTP request, triages each one, moves it through its stations, and delivers a reviewed draft pull request on your repository. You review, mark ready, and merge.
 
+> [!WARNING]
+> This fork of [vercel-labs/eve-software-factory-template](https://github.com/vercel-labs/eve-software-factory-template) is a hobby project. The features it adds may not always work as expected, so use them at your own risk.
+
+## What this fork adds
+
+- **Jira as a work source.** See [Hand off Jira issues](#hand-off-jira-issues).
+- **Running without Vercel** (see `.env.example`):
+  - Docker image and Compose file for the eve server.
+  - Local Docker sandboxes behind an egress proxy (`FACTORY_SANDBOX_PROVIDER=docker`).
+  - Your own GitHub App (`FACTORY_GITHUB_AUTH=app`) and Linear OAuth app (`FACTORY_LINEAR_AUTH=token`) instead of Vercel Connect.
+  - Local disk storage instead of Vercel Blob (`FACTORY_STORAGE=local`).
+  - Vercel OIDC off in route auth (`FACTORY_VERCEL_OIDC=off`).
+- **Direct model providers:** Anthropic, OpenAI, and DeepSeek without AI Gateway (`FACTORY_MODEL_PROVIDER=direct`), with per-agent overrides and a DeepSeek-only preset.
+- **Clearer push errors** for the Implementer when `git push` isn't the whole command.
+
+### Hand off Jira issues
+
+Label a Jira issue `software-factory` and Foreman runs the pipeline, then posts the result (a draft PR link or its questions) as a comment. Reply with a comment that mentions Foreman's Jira account or starts with `/factory` to continue the run.
+
+1. Create a Jira account for Foreman with Browse and Add Comments permissions, and an API token for it.
+2. Set the variables below (`openssl rand -hex 32` for the webhook secret).
+3. Point Jira at `https://<your-deployment>/jira/v1/webhook`, one of two ways:
+   - **Admin webhook** (Jira Settings, System, WebHooks): secret `FACTORY_JIRA_WEBHOOK_SECRET`, events "Issue: created", "Issue: updated", and "Comment: created".
+   - **Jira Automation** (no admin rights needed): a rule triggered on "Field value changed: Labels" with the condition "Labels contains `software-factory`", whose action is "Send web request" to the URL above, method POST, header `Authorization: Bearer <FACTORY_JIRA_WEBHOOK_SECRET>`, custom body `{"issue":{"key":"{{issue.key}}"}}`. A second rule triggered on "Comment added" with the same action and the body `{"webhookEvent":"comment_created","issue":{"key":"{{issue.key}}"},"comment":{"id":"{{comment.id}}","body":{{comment.body.asJsonString}},"author":{"accountId":"{{comment.author.accountId}}","displayName":"{{comment.author.displayName}}"}}}` carries replies.
+
+Runs are unattended, like a labeled GitHub issue. Anyone who can edit a Jira issue can start one.
+
+Jira settings:
+
+| Variable | Required | Default | What it does |
+| --- | --- | --- | --- |
+| `FACTORY_JIRA_BASE_URL` | Yes | none | Your Jira Cloud site, such as `https://acme.atlassian.net` |
+| `FACTORY_JIRA_EMAIL` | Yes | none | Email of Foreman's Jira account |
+| `FACTORY_JIRA_API_TOKEN` | Yes | none | That account's API token |
+| `FACTORY_JIRA_WEBHOOK_SECRET` | Yes | none | Webhook secret or Automation bearer token, 32+ characters |
+| `FACTORY_JIRA_LABEL` | No | `software-factory` | Label that hands an issue to Foreman |
+| `FACTORY_JIRA_PROJECTS` | No | all | Comma-separated project keys to accept |
+
+Testing locally? Expose port 3000 with a tunnel (`ngrok http 3000`) and use its URL in step 3.
+
+---
+
+> [!NOTE]
+> Everything below is the documentation of the upstream template, [vercel-labs/eve-software-factory-template](https://github.com/vercel-labs/eve-software-factory-template).
+
 [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?demo-title=eve+Software+Factory&demo-description=Software+factory+built+on+eve%3A+AI+agents+work+each+stage+of+the+development+loop%2C+and+people+make+the+judgment+calls.&project-name=eve-software-factory&repository-name=eve-software-factory-template&repository-url=https%3A%2F%2Fgithub.com%2Fvercel-labs%2Feve-software-factory-template&env=FACTORY_REPO%2CFACTORY_LABEL&envDefaults=%7B%22FACTORY_LABEL%22%3A%22factory%22%7D&envDescription=FACTORY_REPO+is+the+owner%2Frepo+the+factory+works+on.+FACTORY_LABEL+is+the+issue+label+that+hands+an+issue+to+the+factory%3B+the+default+label+is+fine.&connect=%5B%7B%22type%22%3A%22github%22%2C%22env%22%3A%22GITHUB_CONNECTOR%22%2C%22triggers%22%3Atrue%2C%22triggerPath%22%3A%22%2Feve%2Fv1%2Fgithub%22%7D%2C%7B%22type%22%3A%22linear%22%2C%22env%22%3A%22LINEAR_CONNECTOR%22%2C%22triggers%22%3Atrue%2C%22triggerPath%22%3A%22%2Feve%2Fv1%2Flinear%22%7D%5D&stores=%5B%7B%22type%22%3A%22blob%22%2C%22access%22%3A%22private%22%7D%5D&demo-image=%2F%2Fimages.ctfassets.net%2Fe5382hct74si%2F45PVqbeL5egwsqBRpGt6SQ%2F99e9f270dc22e07f499236af3a11a190%2Fimage.png&redirect-url=https%3A%2F%2Fask-foreman.dev%2Fwelcome)
 
 ## How it works
@@ -30,7 +75,6 @@ Foreman and its stations work on GitHub with the real `git` and `gh`. Foreman ty
 - **Label an issue `factory`.** The pipeline runs on its own, posts progress as stations complete, and ends with a draft PR linked to the issue.
 - **@mention it on an issue or PR.** Mentions from repo owners, members, and collaborators start an interactive session.
 - **Delegate in Linear.** Linear Agent Sessions run the same pipeline and report progress back in Linear.
-- **Label a Jira issue `software-factory`.** Foreman reads the issue from Jira, runs the pipeline, and posts the result (the draft PR link, or its questions) as a comment on the issue. See [Hand off Jira issues](#hand-off-jira-issues).
 - **POST a ticket.** Any system that can send JSON can hand Foreman a task over HTTP and poll for the result. See [Submit work over HTTP](#submit-work-over-http).
 - **The dev TUI.** Hand it a task locally. Labels, comments, and other writes to GitHub wait for your approval.
 - **Red CI on a factory PR.** Foreman diagnoses the failure and, when the code is the cause, pushes a fix to its own branches, never yours. A flaky test or a broken runner gets a comment instead of a fix. When the failing checks' logs can't be read, Foreman says the cause is unknown and asks a person to look.
@@ -63,12 +107,6 @@ Configuration (see `.env.example`):
 | `FACTORY_INTAKE_TOKEN` | No | none | Shared secret (32 characters or more) for the HTTP intake API. Unset, only callers with a Vercel OIDC token for the project can submit |
 | `FACTORY_INTAKE_CALLBACK_HOSTS` | No | none | Comma-separated hosts (`host` or `host:port`, exact match) a ticket's `callbackUrl` may point at |
 | `FACTORY_INTAKE_CALLBACK_SECRET` | No | none | Signs status callbacks (HMAC-SHA256 in `x-factory-signature`). Without it no callbacks are sent, and a ticket that carries a `callbackUrl` is refused with `callback_not_configured` |
-| `FACTORY_JIRA_BASE_URL` | No | none | Your Jira Cloud site, such as `https://acme.atlassian.net`. The Jira channel is off until this, `FACTORY_JIRA_EMAIL`, `FACTORY_JIRA_API_TOKEN`, and `FACTORY_JIRA_WEBHOOK_SECRET` are all set |
-| `FACTORY_JIRA_EMAIL` | No | none | Email of the Jira account Foreman reads issues and comments as |
-| `FACTORY_JIRA_API_TOKEN` | No | none | That account's API token (id.atlassian.com, Security, API tokens) |
-| `FACTORY_JIRA_WEBHOOK_SECRET` | No | none | Secret (32 characters or more) that authenticates Jira's requests: the webhook secret of a Jira admin webhook, or the bearer token of a Jira Automation request |
-| `FACTORY_JIRA_LABEL` | No | `software-factory` | The Jira label that hands an issue to the factory |
-| `FACTORY_JIRA_PROJECTS` | No | every project | Comma-separated Jira project keys Foreman takes issues from |
 | `FACTORY_TOKEN_FALLBACK` | No | `none` | What happens when GitHub refuses a narrowed, per-command token. Unset or `none` fails closed: the command fails with a message naming the permissions to check. `repository` also allows a token with every permission the app holds, still limited to `FACTORY_REPO`. `installation` allows that, then the connector's plain installation token (every permission, every repository the installation covers). Each use of a wider token logs a warning. A command a station runs in its shell never gets a wider token: when no read-only token can be issued, a station cannot use `gh` at all, and reaches GitHub only through `git fetch origin <branch>` as a whole command, which the firewall holds to fetching `FACTORY_REPO` |
 | `FACTORY_ALLOW_WORKFLOW_CHANGES` | No | off | Set to `1` to add Workflows write to the implementer's push token. Without it GitHub rejects a push that changes `.github/workflows` |
 | `FACTORY_SANDBOX_EGRESS` | No | restricted | Unset, the sandboxes Foreman defines (the orchestrator's and the Analyst's, Implementer's, and Reviewer's, which are the ones that hold your code) reach GitHub and the public package registries (npm, PyPI, crates.io, Go, RubyGems, Maven, Gradle, and the image's apt archive) and nothing else, so a run cannot send your code to an arbitrary host. The Classifier and the Researcher have no checkout and run in eve's default sandbox, which this does not restrict. Set to `open` to allow every host |
@@ -124,20 +162,6 @@ curl "https://<your-deployment>/intake/v1/tickets/<ticketId>" \
 A ticket belongs to the caller that submitted it: another caller asking for the same `ticketId` gets a `404`, the same answer as for an unknown id. Everyone who presents the shared `FACTORY_INTAKE_TOKEN` counts as one caller. A ticket is also one run. When `result` is a list of questions, send the answers as a new ticket with a new `externalId`; resubmitting the same `externalId` returns the original ticket and starts nothing.
 
 With a `callbackUrl` on a host listed in `FACTORY_INTAKE_CALLBACK_HOSTS`, Foreman also POSTs status updates to that URL. Each one is signed in `x-factory-signature` (hex HMAC-SHA256 of the body), carries `sentAt` inside the signed body so a receiver can refuse an old one replayed later, and has an `idempotency-key` header so a receiver can drop a repeat. A `callbackUrl` on a host that isn't listed is refused with `400` `callback_not_allowed`, and one sent to a deployment with no `FACTORY_INTAKE_CALLBACK_SECRET` with `400` `callback_not_configured`.
-
-## Hand off Jira issues
-
-Add the `software-factory` label to a Jira issue and Foreman picks it up. It reads the issue back from Jira (summary, description, reporter, labels), runs it through the same pipeline as a labeled GitHub issue, opens a draft pull request whose title starts with the issue key, and posts its final message on the Jira issue as a comment. When Foreman needs clarification, the comment holds its questions. Reply with a comment that mentions Foreman's Jira account or starts with `/factory`, and the answer continues the same run. Other comments are ignored, and so is everything once the label is removed.
-
-1. Create a Jira account for Foreman (or use a service account), give it Browse and Add Comments on the projects it should work on, and create an API token for it.
-2. Set `FACTORY_JIRA_BASE_URL`, `FACTORY_JIRA_EMAIL`, `FACTORY_JIRA_API_TOKEN`, and `FACTORY_JIRA_WEBHOOK_SECRET` (`openssl rand -hex 32`). Optionally limit it to some projects with `FACTORY_JIRA_PROJECTS`.
-3. Point Jira at `https://<your-deployment>/jira/v1/webhook`, one of two ways:
-   - **Admin webhook** (Jira Settings, System, WebHooks): set the secret to `FACTORY_JIRA_WEBHOOK_SECRET` and pick the events "Issue: created", "Issue: updated", and "Comment: created". Jira signs each request.
-   - **Jira Automation** (no admin rights needed): a rule triggered on "Field value changed: Labels" with the condition "Labels contains `software-factory`", whose action is "Send web request" to the URL above, method POST, header `Authorization: Bearer <FACTORY_JIRA_WEBHOOK_SECRET>`, custom body `{"issue":{"key":"{{issue.key}}"}}`. A second rule triggered on "Comment added" with the same action and the body `{"webhookEvent":"comment_created","issue":{"key":"{{issue.key}}"},"comment":{"id":"{{comment.id}}","body":{{comment.body.asJsonString}},"author":{"accountId":"{{comment.author.accountId}}","displayName":"{{comment.author.displayName}}"}}}` carries replies.
-
-The run is unattended, like a labeled GitHub issue: it can read, label, close or reopen a GitHub issue, and open a draft pull request, and anything that would need a person's approval is refused. Anyone who can edit a Jira issue can add the label, so treat Jira edit rights as the right to start a run. Foreman never trusts what the webhook says about the issue: it only takes the issue key and reads the rest from Jira itself.
-
-To try it from a laptop, run the container and expose port 3000 with a tunnel (`ngrok http 3000`), then use the tunnel's URL in step 3.
 
 ## Resources
 
